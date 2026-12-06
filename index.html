@@ -2316,7 +2316,10 @@ html.cm-on #cm-mobile{display:block}
 <div id="tab-renegociacao" class="tab-panel">
   <div class="section-label">RENEGOCIAÇÃO</div>
   <div id="rn-alerta"></div>
-  <div class="rn-box"><div class="pg-lbl" style="margin-bottom:10px">Simulador de parcelamento</div>
+  <div id="rn-kpis" class="rn-grid" style="margin-bottom:16px"></div>
+  <div id="rn-graf" class="rn-grid2" style="margin-bottom:16px"></div>
+  <div class="section-label">ACORDOS ATIVOS</div><div id="rn-ativos" class="rn-cards"></div>
+  <details id="rn-sim-box" class="rn-box"><summary class="rn-sum">➕ Novo acordo · simulador de parcelamento</summary><div style="height:12px"></div>
     <div class="rn-f" style="margin-bottom:10px"><label>Contrato</label><select id="rn-emp" onchange="rnTrocar()"></select></div>
     <div class="rn-grid">
       <div class="rn-f"><label>Parcelar</label><select id="rn-escopo" onchange="rnTrocar()"><option value="tudo">Dívida toda</option><option value="atraso">Só multa + juros do mês</option></select></div>
@@ -2331,9 +2334,8 @@ html.cm-on #cm-mobile{display:block}
       <div class="rn-f"><label>Observação</label><input id="rn-obs" type="text"></div>
     </div>
     <div id="rn-res"></div>
-  </div>
-  <div class="section-label">ACORDOS ATIVOS</div><div id="rn-ativos"></div>
-  <div class="section-label">ENCERRADOS</div><div id="rn-hist"></div>
+  </details>
+  <div class="section-label">ENCERRADOS</div><div id="rn-hist" class="rn-cards"></div>
 </div>
 
 <div id="tab-fluxo90" class="tab-panel">
@@ -13886,9 +13888,21 @@ document.addEventListener('keydown',e=>{
 .rn-btn:disabled{opacity:.5;cursor:default}
 .rn-tab{width:100%;border-collapse:collapse;font-size:0.86rem}.rn-tab td,.rn-tab th{padding:6px;border-bottom:1px solid var(--border);text-align:left}
 #rn-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:100000;align-items:center;justify-content:center;padding:16px}
-#rn-modal>div{background:var(--s1);border:1px solid var(--border2);border-radius:14px;padding:20px;width:100%;max-width:440px;max-height:90vh;overflow:auto}
+#rn-modal>div{background:var(--s1);border:1px solid var(--border2);border-radius:14px;padding:20px;width:100%;max-width:560px;max-height:90vh;overflow:auto}
+.rn-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.rn-ch{position:relative;height:230px;margin-top:8px}
+.rn-kpi.big{border:1px solid var(--border2);background:var(--s1)}.rn-kpi.big b{font-size:1.35rem;font-family:'Cormorant Garamond',serif}.rn-kpi small{display:block;font-size:.76rem;color:var(--muted);margin-top:2px}
+.rn-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px;margin-bottom:18px}
+.rn-card{position:relative;background:var(--s1);border:1px solid var(--border2);border-left:4px solid var(--c);border-radius:12px;padding:14px 15px;cursor:pointer;transition:transform .18s,border-color .18s;min-width:0}
+.rn-card:hover{transform:translateY(-3px);border-color:var(--c)}.rn-card.mini{padding:10px 12px}
+.rn-card-top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;margin-bottom:10px}.rn-nome{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.rn-card small{display:block;color:var(--muted);font-size:.78rem;margin-top:2px}
+.rn-badge{font-size:.76rem;border:1px solid;border-radius:20px;padding:2px 9px;white-space:nowrap}
+.rn-bar{height:7px;background:var(--s3);border-radius:6px;overflow:hidden}.rn-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--gold),var(--green));border-radius:6px}
+.rn-card-row{display:flex;justify-content:space-between;gap:8px;font-size:.86rem;color:var(--muted);margin-top:8px}.rn-card-row b{color:var(--text)}
+.rn-card-go{margin-top:10px;font-size:.78rem;color:var(--gold2);text-align:right}
+.rn-sum{cursor:pointer;font-weight:700;color:var(--gold2);list-style:none;font-size:1rem}.rn-sum::-webkit-details-marker{display:none}
 </style>
-<div id="rn-modal"><div id="rn-modal-body"></div></div>
+<div id="rn-modal" onclick="if(event.target===this)rnFechar()"><div id="rn-modal-body"></div></div>
 <script>
 let _rnRen=[], _rnPar=[], _rnEmps=[], _rnSim={parcelas:[]}, _rnErro='';
 const rnR2=v=>Math.round((v+1e-9)*100)/100;
@@ -14035,12 +14049,17 @@ function rnPintar(){
   out.innerHTML=`<div class="rn-grid" style="margin:14px 0">
     ${k(t.esc==='atraso'?'Juros do mês':'Saldo (capital + juros)',rnF(t.d.saldo))}${k('Multa em aberto',rnF(t.d.multa),'red')}${k(t.esc==='atraso'?'Atraso hoje':'Dívida hoje',rnF(t.d.saldo+t.d.multa),'gold2')}${k('A parcelar',rnF(t.fin))}
     ${k('Juros adicional',rnF(v.j)+(t.fin?' ('+(v.j/t.fin*100).toFixed(1).replace('.',',')+'%)':''),'purple')}${k('Total do acordo',rnF(receber+0),'gold2')}${k('Lucro sobre capital em aberto',rnF(lucro),lucro>=0?'green':'red')}${k('Prazo',dias+' dias · até '+rnD(ult))}${k('Capital recuperado em',rec||'—','blue')}</div>
+    <div class="rn-ch" style="margin:0 0 14px"><canvas id="rn-ch-sim"></canvas></div>
     <div style="overflow-x:auto"><table class="rn-tab"><tr><th>#</th><th>Vencimento</th><th>Valor (R$)</th></tr>
     ${ps.map((p,i)=>`<tr><td>${i+1}</td><td><input class="rn-in" type="date" value="${p.venc}" onchange="rnEditar(${i},'venc',this.value)"></td><td><input class="rn-in" type="number" step="0.01" value="${p.valor.toFixed(2)}" onchange="rnEditar(${i},'valor',this.value)"></td></tr>`).join('')}</table></div>
     ${v.erro?`<div style="color:var(--red);margin-top:10px">⚠ ${v.erro}</div>`:''}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="rn-btn" onclick="rnRedividir()">↺ Redividir</button><button class="rn-btn" onclick="rnPDF()" ${v.erro?'disabled':''}>📄 PDF para o cliente</button><button class="rn-btn ouro" onclick="rnEfetivar()" ${v.erro?'disabled':''}>✅ Efetivar acordo</button></div>
     <div class="pg-lbl" style="margin:18px 0 6px">Comparar prazos (mesmas condições)</div>
     <div style="overflow-x:auto"><table class="rn-tab"><tr><th>Parcelas</th><th>Valor</th><th>Juros adic.</th><th>Lucro</th><th>Termina</th><th></th></tr>${comp}</table></div>`;
+  { let c=t.entrada; const lb=['Hoje'],D=[rnR2(c)]; ps.forEach(p=>{ c+=p.valor; lb.push(rnD(rnDt(p.venc)).slice(0,5)); D.push(rnR2(c)); });
+    const ds=[{label:'Você recebe (acumulado)',data:D,borderColor:rnCor('gold2'),backgroundColor:'rgba(232,184,75,.15)',fill:true,stepped:true,pointRadius:3}];
+    if(t.d.cap>0) ds.push({label:'Capital em aberto',data:D.map(()=>rnR2(t.d.cap)),borderColor:rnCor('red'),borderDash:[6,5],pointRadius:0,borderWidth:1.5});
+    rnChart('sim','rn-ch-sim',{type:'line',data:{labels:lb,datasets:ds},options:{plugins:{title:{display:true,color:rnCor('text'),text:(t.d.cap>0?'Capital recuperado: '+(rec||'—')+' · ':'')+'Lucro: '+rnF(lucro)},tooltip:{callbacks:{label:x=>x.dataset.label+': '+rnF(x.parsed.y)}}},scales:{y:{ticks:{color:rnCor('muted'),callback:v=>'R$ '+v}}}}}); }
 }
 
 // ── ENVIO ────────────────────────────────────────────────────
@@ -14108,18 +14127,68 @@ function rnPDF(){
 }
 
 // ── TELA ─────────────────────────────────────────────────────
+let _rnCh={};
+const rnCor=n=>getComputedStyle(document.documentElement).getPropertyValue('--'+n).trim()||'#c9922a';
+function rnChart(k,id,cfg){
+  const c=rnEl(id); if(!c||!window.Chart) return;
+  if(_rnCh[k]){ try{_rnCh[k].destroy();}catch(e){} }
+  const o=cfg.options=cfg.options||{}; o.responsive=true; o.maintainAspectRatio=false; o.animation={duration:500};
+  o.plugins=Object.assign({legend:{labels:{color:rnCor('muted'),boxWidth:12}}},o.plugins||{});
+  o.scales=o.scales||{}; ['x','y'].forEach(a=>{ o.scales[a]=Object.assign({ticks:{color:rnCor('muted')},grid:{color:'rgba(128,128,128,.15)'}},o.scales[a]||{}); });
+  _rnCh[k]=new Chart(c,cfg);
+}
+const rnSoma=(par,k)=>rnR2(par.reduce((s,p)=>s+p[k],0));
+function rnDetHtml(r,nome,par,btn){
+  const T=rnSoma(par,'valor'), P=rnSoma(par,'pago'), pct=T?Math.min(100,Math.round(P/T*100)):0, lucro=rnR2(T-(r.capAc||0));
+  const k=(l,v,c)=>`<div class="rn-kpi"><span>${l}</span><b style="color:var(--${c||'text'})">${v}</b></div>`, hoje=rnHoje();
+  return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><h3 style="color:var(--gold2);margin:0">${r.id} · ${rnEsc(r.escopo==='Atraso'?'só multa + juros':'dívida toda')}</h3><div style="color:var(--muted);font-size:.86rem;margin-top:3px">${rnEsc(nome)} · ${rnEsc(r.emp)} · ${r.status}</div></div><button class="rn-btn" onclick="rnFechar()">✕</button></div>
+  <div class="rn-bar" style="margin:14px 0 4px"><i style="width:${pct}%"></i></div><div style="font-size:.8rem;color:var(--muted);margin-bottom:12px">${pct}% recebido</div>
+  <div class="rn-grid" style="margin-bottom:14px">${k('Total do acordo',rnF(T),'gold2')}${k('Recebido',rnF(P),'green')}${k('Restante',rnF(T-P))}${k('Lucro previsto',rnF(lucro),lucro>=0?'green':'red')}${k('Desconto na multa',rnF(r.abat))}${k('Juros adicional',rnF(r.jadic),'purple')}</div>
+  <div style="overflow-x:auto"><table class="rn-tab"><tr><th>#</th><th>Vence</th><th>Valor</th><th>Pago</th><th></th></tr>${par.map(p=>{const q=p.valor-p.pago<=0.009,c=p.status==='Cancelada',at=!q&&!c&&p.venc<hoje;return `<tr><td>${p.n||'Ent.'}</td><td>${rnD(p.venc)}</td><td>${rnF(p.valor)}</td><td>${rnF(p.pago)}</td><td style="color:var(--${q?'green':at?'red':'muted'})">${q?'✓ Paga':c?'Cancelada':at?'Vencida':p.pago?'Parcial':'Aberta'}</td></tr>`;}).join('')}</table></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">${btn||''}</div>`;
+}
+function rnDetalhe(id){
+  const e=_rnEmps.find(x=>x.id===id); if(!e||!e.acordo) return; const a=e.acordo;
+  rnAbrirModal(rnDetHtml(a.ren,e.nome,a.par,`<button class="rn-btn ouro" onclick="rnBaixaAbrir('${id}')">💳 Baixar parcela</button><button class="rn-btn" onclick="rnPDFAtivo('${id}')">📄 PDF</button><button class="rn-btn verm" onclick="rnQuebraAbrir('${id}')">Quebrar acordo</button>`));
+}
+function rnDetalheRen(rid){
+  const r=_rnRen.find(x=>x.id===rid); if(!r) return;
+  if(r.status==='Ativa'){ rnDetalhe(r.emp); return; }
+  const e=_rnEmps.find(x=>x.id===r.emp);
+  rnAbrirModal(rnDetHtml(r,e?e.nome:r.emp,_rnPar.filter(p=>p.ren===rid).sort((a,b)=>a.n-b.n),''));
+}
 function rnRender(){
   if(!rnEl('rn-emp')) return;
   rnPopular();
-  const hoje=rnHoje(), ativos=_rnEmps.filter(e=>e.acordo).sort((a,b)=>a.proxVenc-b.proxVenc);
+  const hoje=rnHoje(), ativos=_rnEmps.filter(e=>e.acordo).sort((a,b)=>a.acordo.prox.venc-b.acordo.prox.venc);
   const atras=ativos.filter(e=>e.acordo.vencidas.length);
   rnEl('rn-alerta').innerHTML=(_rnErro?`<div class="rn-box" style="border-color:var(--red)">Não consegui ler as abas de renegociação: ${rnEsc(_rnErro)}</div>`:'')+
-    atras.map(e=>`<div class="rn-box" style="border-color:var(--red)">⚠ <b>${rnEsc(e.nome)}</b> (${e.id}) está com ${e.acordo.vencidas.length} parcela(s) vencida(s), ${rnF(e.acordo.soAtraso?e.acordo.valVenc:e.pendAtraso)}, há ${e.acordo.soAtraso?e.acordo.diasAc:e.dias} dia(s).<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="rn-btn" onclick="rnBaixaAbrir('${e.id}')">Ele pagou: dar baixa</button><button class="rn-btn verm" onclick="rnQuebraAbrir('${e.id}')">Quebrar acordo</button></div></div>`).join('');
-  rnEl('rn-ativos').innerHTML=ativos.length?ativos.map(e=>{const a=e.acordo;return `<div class="rn-box"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><b style="color:var(--gold)">${e.id}</b> · ${rnEsc(e.nome)}${a.soAtraso?' · só multa + juros':''}</div><div>Restante <b>${rnF(a.restante)}</b></div></div>
-    <div style="overflow-x:auto;margin:10px 0"><table class="rn-tab"><tr><th>#</th><th>Vence</th><th>Valor</th><th>Pago</th><th>Situação</th></tr>${a.par.map(p=>{const q=p.valor-p.pago<=0.009,at=!q&&p.venc<hoje;return `<tr><td>${p.n||'Entrada'}</td><td>${rnD(p.venc)}</td><td>${rnF(p.valor)}</td><td>${rnF(p.pago)}</td><td style="color:var(--${q?'green':at?'red':'muted'})">${q?'✓ Paga':at?'Vencida':p.pago?'Parcial':'Aberta'}</td></tr>`;}).join('')}</table></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="rn-btn ouro" onclick="rnBaixaAbrir('${e.id}')">💳 Baixar parcela</button><button class="rn-btn verm" onclick="rnQuebraAbrir('${e.id}')">Quebrar</button><button class="rn-btn" onclick="rnPDFAtivo('${e.id}')">📄 PDF</button></div></div>`;}).join(''):'<div class="rn-box" style="color:var(--muted)">Nenhum acordo ativo.</div>';
+    atras.map(e=>{const a=e.acordo;return `<div class="rn-box" style="border-color:var(--red)">⚠ <b>${rnEsc(e.nome)}</b> (${e.id}) está com ${a.vencidas.length} parcela(s) vencida(s), ${rnF(a.soAtraso?a.valVenc:e.pendAtraso)}, há ${a.soAtraso?a.diasAc:e.dias} dia(s).<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="rn-btn" onclick="rnBaixaAbrir('${e.id}')">Ele pagou: dar baixa</button><button class="rn-btn verm" onclick="rnQuebraAbrir('${e.id}')">Quebrar acordo</button></div></div>`;}).join('');
+  // KPIs
+  const tot=ativos.reduce((s,e)=>s+rnSoma(e.acordo.par,'valor'),0), rec=ativos.reduce((s,e)=>s+rnSoma(e.acordo.par,'pago'),0);
+  const cap=ativos.reduce((s,e)=>s+(e.acordo.ren.capAc||0),0), lucro=rnR2(tot-cap);
+  const fim=ativos.reduce((m,e)=>Math.max(m,...e.acordo.par.map(p=>+p.venc)),0), dias=fim?Math.max(0,Math.round((fim-hoje)/864e5)):0;
+  const K=(l,v,c,s)=>`<div class="rn-kpi big"><span>${l}</span><b style="color:var(--${c||'text'})">${v}</b>${s?`<small>${s}</small>`:''}</div>`;
+  rnEl('rn-kpis').innerHTML=K('Acordos ativos',ativos.length,'gold2',atras.length?atras.length+' com parcela vencida':'todos em dia')+K('A receber',rnF(tot-rec),'blue','de '+rnF(tot))+K('Já recebido',rnF(rec),'green',tot?Math.round(rec/tot*100)+'% do total':'')+K('Lucro previsto',rnF(lucro),lucro>=0?'green':'red','total − capital em aberto')+K('Prazo até o fim',ativos.length?dias+' dias':'—','purple',fim?'até '+rnD(new Date(fim)):'');
+  // gráficos
+  const ev=[]; ativos.forEach(e=>e.acordo.par.forEach(p=>{ ev.push({d:+p.venc,a:p.valor,r:0}); if(p.pago>0&&p.dataPg) ev.push({d:+p.dataPg,a:0,r:p.pago}); }));
+  const g=rnEl('rn-graf');
+  if(!ev.length){ g.innerHTML=''; }
+  else {
+    g.innerHTML='<div class="rn-box"><div class="pg-lbl">Recuperação do capital</div><div class="rn-ch"><canvas id="rn-ch-a"></canvas></div></div><div class="rn-box"><div class="pg-lbl">Lucro previsto por acordo</div><div class="rn-ch"><canvas id="rn-ch-b"></canvas></div></div>';
+    ev.sort((x,y)=>x.d-y.d); let pa=0,pr=0; const lb=[],A=[],R=[];
+    ev.forEach(x=>{ pa+=x.a; pr+=x.r; lb.push(new Date(x.d).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})); A.push(rnR2(pa)); R.push(rnR2(pr)); });
+    rnChart('a','rn-ch-a',{type:'line',data:{labels:lb,datasets:[{label:'Previsto (acumulado)',data:A,borderColor:rnCor('gold2'),backgroundColor:'rgba(232,184,75,.15)',fill:true,stepped:true,pointRadius:2},{label:'Recebido (acumulado)',data:R,borderColor:rnCor('green'),stepped:true,pointRadius:2},{label:'Capital em aberto',data:lb.map(()=>rnR2(cap)),borderColor:rnCor('red'),borderDash:[6,5],pointRadius:0,borderWidth:1.5}]},options:{plugins:{tooltip:{callbacks:{label:c=>c.dataset.label+': '+rnF(c.parsed.y)}}},scales:{y:{ticks:{color:rnCor('muted'),callback:v=>'R$ '+v}}}}});
+    rnChart('b','rn-ch-b',{type:'bar',data:{labels:ativos.map(e=>String(e.nome).split(' ')[0]),datasets:[{label:'Lucro previsto',data:ativos.map(e=>rnR2(rnSoma(e.acordo.par,'valor')-(e.acordo.ren.capAc||0))),backgroundColor:ativos.map(e=>rnSoma(e.acordo.par,'valor')-(e.acordo.ren.capAc||0)>=0?rnCor('green'):rnCor('red')),borderRadius:6}]},options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>rnF(c.parsed.y)}}},scales:{y:{ticks:{color:rnCor('muted'),callback:v=>'R$ '+v}}}}});
+  }
+  // módulos (cards)
+  rnEl('rn-ativos').innerHTML=ativos.length?ativos.map(e=>{
+    const a=e.acordo,T=rnSoma(a.par,'valor'),P=rnSoma(a.par,'pago'),pct=T?Math.min(100,Math.round(P/T*100)):0,venc=a.vencidas.length>0,cor=venc?'red':'green',pr=a.prox;
+    return `<div class="rn-card" style="--c:var(--${cor})" onclick="rnDetalhe('${e.id}')"><div class="rn-card-top"><div style="min-width:0"><b class="rn-nome">${rnEsc(e.nome)}</b><small>${e.id} · ${a.ren.id}${a.soAtraso?' · só multa + juros':''}</small></div><span class="rn-badge" style="color:var(--${cor});border-color:var(--${cor})">${venc?'Vencida':'Em dia'}</span></div>
+    <div class="rn-bar"><i style="width:${pct}%"></i></div><div class="rn-card-row"><span>${pct}% pago</span><span>Restante <b>${rnF(T-P)}</b></span></div>
+    <div class="rn-card-row"><span>Próx. ${rnD(pr.venc)}</span><b style="color:var(--gold2)">${rnF(pr.valor-pr.pago)}</b></div><div class="rn-card-go">Ver detalhes →</div></div>`;}).join(''):'<div class="rn-box" style="color:var(--muted)">Nenhum acordo ativo. Abra "Novo acordo" abaixo para simular.</div>';
   const hist=_rnRen.filter(r=>r.status==='Concluída'||r.status==='Quebrada').reverse();
-  rnEl('rn-hist').innerHTML=hist.length?'<div class="rn-box">'+hist.map(r=>`<div style="padding:5px 0">${r.id} · ${rnEsc(r.emp)} · ${rnD(r.data)} · <span style="color:var(--${r.status==='Quebrada'?'red':'green'})">${r.status}</span></div>`).join('')+'</div>':'';
+  rnEl('rn-hist').innerHTML=hist.length?hist.map(r=>{const e=_rnEmps.find(x=>x.id===r.emp),q=r.status==='Quebrada';return `<div class="rn-card mini" style="--c:var(--${q?'red':'green'})" onclick="rnDetalheRen('${r.id}')"><div class="rn-card-top"><div style="min-width:0"><b class="rn-nome">${rnEsc(e?e.nome:r.emp)}</b><small>${r.id} · ${rnD(r.data)}</small></div><span class="rn-badge" style="color:var(--${q?'red':'green'});border-color:var(--${q?'red':'green'})">${q?'Quebrado':'Concluído'}</span></div></div>`;}).join(''):'<div style="color:var(--muted);font-size:.86rem">Nenhum acordo encerrado ainda.</div>';
   if(rnEmpSel()&&_rnSim.parcelas.length) rnPintar(); else if(!rnEmpSel()) rnEl('rn-res').innerHTML='';
 }
 function rnPDFAtivo(id){
@@ -14128,7 +14197,7 @@ function rnPDFAtivo(id){
   w.document.write(rnDocumento(e.nome,a.par.reduce((s,p)=>s+p.valor,0),ent?ent.valor:0,ps.map(p=>({venc:rnIso(p.venc),valor:p.valor})))); w.document.close();
 }
 function rnIr(id){
-  showTab('renegociacao'); rnPopular(); rnEl('rn-emp').value=id; rnTrocar(); window.scrollTo(0,0);
+  showTab('renegociacao'); rnEl('rn-sim-box').open=true; rnPopular(); rnEl('rn-emp').value=id; rnTrocar(); window.scrollTo(0,0);
 }
 </script>
 </body>
