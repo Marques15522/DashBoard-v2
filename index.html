@@ -2319,6 +2319,8 @@ html.cm-on #cm-mobile{display:block}
   <div class="rn-box"><div class="pg-lbl" style="margin-bottom:10px">Simulador de parcelamento</div>
     <div class="rn-f" style="margin-bottom:10px"><label>Contrato</label><select id="rn-emp" onchange="rnTrocar()"></select></div>
     <div class="rn-grid">
+      <div class="rn-f"><label>Parcelar</label><select id="rn-escopo" onchange="rnTrocar()"><option value="tudo">Dívida toda</option><option value="atraso">Só multa + juros do mês</option></select></div>
+      <div class="rn-f"><label>Novo vencimento do contrato (só no atraso)</label><input id="rn-novovenc" type="date" value=""  onchange="rnGerar()"></div>
       <div class="rn-f"><label>Desconto na multa (R$)</label><input id="rn-abat" type="number" value="" step="0.01" min="0" onchange="rnGerar()"></div>
       <div class="rn-f"><label>Entrada (R$)</label><input id="rn-entrada" type="number" value="" step="0.01" min="0" onchange="rnGerar()"></div>
       <div class="rn-f"><label>Tipo de juros</label><select id="rn-modo" onchange="rnGerar()"><option value="pct">% único</option><option value="am">% ao mês pelo prazo</option><option value="fixo">Valor fixo em R$</option></select></div>
@@ -6052,7 +6054,7 @@ function _pgIso(d){
 }
 function _pgHoje(){ const h=new Date(); h.setHours(0,0,0,0); return h; }
 function _pgDados(e){
-  if(e.acordo) return { saldo:e.capAberto, juros:e.jurosPeriodo, multa:0, amortDev:e.amortParcela, dias:e.dias, multaAcum:0, multaPaga:0 };
+  if(e.acordo&&!e.acordo.soAtraso) return { saldo:e.capAberto, juros:e.jurosPeriodo, multa:0, amortDev:e.amortParcela, dias:e.dias, multaAcum:0, multaPaga:0 };
   if(e.rnMultaBase!=null) return { saldo:e.capAberto, juros:e.jurosPend, multa:e.multaPend, amortDev:e.amortPend, dias:e.dias, multaAcum:e.multaAcum, multaPaga:e.multaPaga };
   const dias=(e.status==='atraso'&&e.proxVenc)?Math.max(0,Math.floor((_pgHoje()-e.proxVenc)/86400000)):0;
   const emAtr = dias>0 && e.multaPend!=null;
@@ -8792,7 +8794,7 @@ let _renegEmpAtual = { idEmprestimo:'', idCliente:'', nome:'', proxVenc:'' };
 
 // Abre modal de pagamento com dados do empréstimo
 function pagModalOpen(idEmp, idCli, nome, saldo, juros, multa, dias, multaAcum, multaPaga, amortDev) {
-  if(window._rnEmps===undefined && typeof _rnEmps!=='undefined'){ const x=_rnEmps.find(z=>z.id===idEmp); if(x&&x.acordo){ rnBaixaAbrir(idEmp); return; } }
+  if(window._rnEmps===undefined && typeof _rnEmps!=='undefined'){ const x=_rnEmps.find(z=>z.id===idEmp); if(x&&x.acordo&&!x.acordo.soAtraso){ rnBaixaAbrir(idEmp); return; } }
   multa = multa||0; dias = dias||0;
   _pagEmpAtual = { idEmprestimo: idEmp||'', idCliente: idCli||'', nome: nome||idEmp||'', saldo: saldo||0, juros: juros||0, multa: multa, dias: dias, multaAcum: multaAcum!=null?multaAcum:multa, multaPaga: multaPaga||0, amortDev: amortDev||0 };
   const totalSugerido = Number(saldo||0) + Number(juros||0) + multa;
@@ -13902,7 +13904,7 @@ const rnEl=id=>document.getElementById(id);
 async function rnCarregar(){
   try{
     const [r,p]=await Promise.all([fetchSheet(1710767606),fetchSheet(1516729728)]);
-    _rnRen=r.filter(l=>/^REN\d+/.test(String(l[0]).trim())).map(l=>({id:l[0].trim(),data:parseDate(l[1]),emp:String(l[2]).trim(),tipo:l[4],vencNovo:parseDate(l[6]),multaAntes:rnNum(l[11]),abat:rnNum(l[12]),entrada:rnNum(l[13]),jadic:rnNum(l[16]),status:String(l[18]||'').trim(),multaOrig:rnNum(l[19]),saldoAc:rnNum(l[20]),capAc:rnNum(l[21])}));
+    _rnRen=r.filter(l=>/^REN\d+/.test(String(l[0]).trim())).map(l=>({id:l[0].trim(),data:parseDate(l[1]),emp:String(l[2]).trim(),tipo:l[4],vencNovo:parseDate(l[6]),multaAntes:rnNum(l[11]),abat:rnNum(l[12]),entrada:rnNum(l[13]),jadic:rnNum(l[16]),status:String(l[18]||'').trim(),multaOrig:rnNum(l[19]),saldoAc:rnNum(l[20]),capAc:rnNum(l[21]),escopo:String(l[24]||'').trim()}));
     _rnPar=p.filter(l=>/^REN\d+/.test(String(l[0]).trim())).map(l=>({ren:l[0].trim(),n:rnNum(l[3]),venc:parseDate(l[4]),valor:rnNum(l[5]),pago:rnNum(l[6]),dataPg:parseDate(l[7]),status:String(l[8]||'').trim()}));
     _rnErro='';
   }catch(e){ _rnErro=e.message; console.warn('rnCarregar',e); }
@@ -13921,6 +13923,7 @@ function rnAplicar(emps,pags,hoje){
       const abertas=par.filter(p=>p.valor-p.pago>0.009);
       if(!abertas.length) return;
       const venc=abertas.filter(p=>p.venc<hoje), prox=abertas[0];
+      if(ren.escopo==='Atraso'){ e.acordo={ren,par,abertas,vencidas:venc,restante:rnR2(abertas.reduce((s,p)=>s+p.valor-p.pago,0)),prox,soAtraso:true,diasAc:venc.length?Math.floor((hoje-venc[0].venc)/86400000):0,valVenc:rnR2(venc.reduce((s,p)=>s+p.valor-p.pago,0))}; return; }
       const restante=rnR2(abertas.reduce((s,p)=>s+p.valor-p.pago,0));
       const falta=rnR2(prox.valor-prox.pago);
       const naoCap=Math.max(0,restante-e.capAberto);
@@ -13953,9 +13956,10 @@ function rnAplicar(emps,pags,hoje){
 
 // ── SIMULADOR ────────────────────────────────────────────────
 function rnEmpSel(){ return _rnEmps.find(e=>e.id===rnEl('rn-emp').value); }
-function rnDivida(e){
-  const saldo=rnR2(e.saldo||0);
+function rnDivida(e,esc){
   const multa=rnR2(e.multaPend||0);
+  if(esc==='atraso') return {saldo:rnR2(e.jurosPend!=null?e.jurosPend:(e.jurosPeriodo||0)),multa,cap:0};
+  const saldo=rnR2(e.saldo||0);
   return {saldo,multa,cap:Math.min(e.capAberto,saldo)};
 }
 function rnPopular(){
@@ -13964,12 +13968,14 @@ function rnPopular(){
   s.innerHTML='<option value="">Escolha o contrato…</option>'+l.map(e=>`<option value="${rnEsc(e.id)}">${rnEsc(e.id)} · ${rnEsc(e.nome)}${e.dias?' · '+e.dias+'d de atraso':''}</option>`).join('');
   if(l.some(e=>e.id===atual)) s.value=atual;
 }
-function rnTrocar(){ rnEl('rn-abat').value=''; rnEl('rn-entrada').value=''; rnGerar(); }
+function rnTrocar(){ rnEl('rn-abat').value=''; rnEl('rn-entrada').value='';
+  const e=rnEmpSel(); if(e){ const h=rnHoje(), d=e.proxVenc?new Date(e.proxVenc):new Date(h); if(!e.proxVenc) d.setDate(d.getDate()+30); while(d<=h) d.setMonth(d.getMonth()+1); rnEl('rn-novovenc').value=rnIso(d); }
+  rnGerar(); }
 function rnTermos(){
   const e=rnEmpSel(); if(!e) return null;
-  const d=rnDivida(e), abat=Math.min(rnNum(rnEl('rn-abat').value),d.multa), base=rnR2(d.saldo+d.multa-abat);
+  const esc=rnEl('rn-escopo').value, d=rnDivida(e,esc), abat=Math.min(rnNum(rnEl('rn-abat').value),d.multa), base=rnR2(d.saldo+d.multa-abat);
   const entrada=Math.min(rnNum(rnEl('rn-entrada').value),base);
-  return {e,d,abat,base,entrada,fin:rnR2(base-entrada),modo:rnEl('rn-modo').value,taxa:rnNum(rnEl('rn-taxa').value)};
+  return {e,d,esc,abat,base,entrada,fin:rnR2(base-entrada),modo:rnEl('rn-modo').value,taxa:rnNum(rnEl('rn-taxa').value)};
 }
 function rnJuros(t,datas){
   if(t.modo==='pct') return rnR2(t.fin*t.taxa/100);
@@ -14010,6 +14016,7 @@ function rnValidar(){
   const alvo=rnR2(t.fin+j), soma=rnR2(ps.reduce((s,p)=>s+p.valor,0));
   let erro='';
   if(t.fin<=0) erro='Não sobra valor para parcelar.';
+  else if(t.esc==='atraso'&&(!rnEl('rn-novovenc').value||rnDt(rnEl('rn-novovenc').value)<=rnHoje())) erro='Informe o novo vencimento do contrato (data futura).';
   else if(ps.some(p=>!(p.valor>0))) erro='Há parcela com valor zerado.';
   else if(datas.some((d,i)=>d<rnHoje()||(i&&d<=datas[i-1]))) erro='As datas precisam ser de hoje em diante e em ordem crescente.';
   else if(Math.abs(soma-alvo)>0.011) erro='As parcelas somam '+rnF(soma)+' e deveriam somar '+rnF(alvo)+'. Ajuste ou clique em "Redividir".';
@@ -14022,11 +14029,11 @@ function rnPintar(){
   const v=rnValidar(), ps=_rnSim.parcelas, ult=v.datas[v.datas.length-1];
   const dias=ult?Math.round((ult-rnHoje())/864e5):0, receber=rnR2(t.entrada+v.soma), lucro=rnR2(receber-t.d.cap);
   const k=(l,val,c)=>`<div class="rn-kpi"><span>${l}</span><b style="color:var(--${c||'text'})">${val}</b></div>`;
-  let acum=t.entrada, rec=acum>=t.d.cap?'na entrada':'';
+  let acum=t.entrada, rec=!t.d.cap?'—':(acum>=t.d.cap?'na entrada':'');
   ps.forEach(p=>{ acum+=p.valor; if(!rec&&acum>=t.d.cap-0.009) rec=rnD(rnDt(p.venc)); });
   const comp=[2,4,6,8,12].map(n=>{const ds=rnDatas(n),j=rnJuros(t,ds),tot=rnR2(t.fin+j);return `<tr><td>${n}x</td><td>${rnF(rnDividir(tot,n)[0])}</td><td>${rnF(j)}</td><td style="color:var(--green)">${rnF(t.entrada+tot-t.d.cap)}</td><td>${rnD(ds[n-1])}</td><td><button class="rn-btn" onclick="rnEl('rn-n').value=${n};rnGerar()">usar</button></td></tr>`;}).join('');
   out.innerHTML=`<div class="rn-grid" style="margin:14px 0">
-    ${k('Saldo (capital + juros)',rnF(t.d.saldo))}${k('Multa em aberto',rnF(t.d.multa),'red')}${k('Dívida hoje',rnF(t.d.saldo+t.d.multa),'gold2')}${k('A parcelar',rnF(t.fin))}
+    ${k(t.esc==='atraso'?'Juros do mês':'Saldo (capital + juros)',rnF(t.d.saldo))}${k('Multa em aberto',rnF(t.d.multa),'red')}${k(t.esc==='atraso'?'Atraso hoje':'Dívida hoje',rnF(t.d.saldo+t.d.multa),'gold2')}${k('A parcelar',rnF(t.fin))}
     ${k('Juros adicional',rnF(v.j)+(t.fin?' ('+(v.j/t.fin*100).toFixed(1).replace('.',',')+'%)':''),'purple')}${k('Total do acordo',rnF(receber+0),'gold2')}${k('Lucro sobre capital em aberto',rnF(lucro),lucro>=0?'green':'red')}${k('Prazo',dias+' dias · até '+rnD(ult))}${k('Capital recuperado em',rec||'—','blue')}</div>
     <div style="overflow-x:auto"><table class="rn-tab"><tr><th>#</th><th>Vencimento</th><th>Valor (R$)</th></tr>
     ${ps.map((p,i)=>`<tr><td>${i+1}</td><td><input class="rn-in" type="date" value="${p.venc}" onchange="rnEditar(${i},'venc',this.value)"></td><td><input class="rn-in" type="number" step="0.01" value="${p.valor.toFixed(2)}" onchange="rnEditar(${i},'valor',this.value)"></td></tr>`).join('')}</table></div>
@@ -14053,7 +14060,7 @@ async function rnEnviar(payload,btn){
 function rnEfetivar(){
   const v=rnValidar(); if(v.erro) return;
   const t=v.t;
-  _rnSim.payload={action:'renegCriar',idEmprestimo:t.e.id,data:rnIso(new Date()),saldo:t.d.saldo,multaAberta:t.d.multa,abatimento:t.abat,entrada:t.entrada,jurosAdic:v.j,modoJuros:{pct:'% único',am:'% ao mês',fixo:'Valor fixo'}[t.modo],taxaJuros:t.taxa,parcelas:_rnSim.parcelas,obs:rnEl('rn-obs').value};
+  _rnSim.payload={action:'renegCriar',idEmprestimo:t.e.id,data:rnIso(new Date()),saldo:rnR2(t.e.saldo||0),escopo:t.esc,novoVenc:rnEl('rn-novovenc').value,jurosMes:t.esc==='atraso'?t.d.saldo:0,multaAberta:t.d.multa,abatimento:t.abat,entrada:t.entrada,jurosAdic:v.j,modoJuros:{pct:'% único',am:'% ao mês',fixo:'Valor fixo'}[t.modo],taxaJuros:t.taxa,parcelas:_rnSim.parcelas,obs:rnEl('rn-obs').value};
   rnAbrirModal(`<h3 style="color:var(--gold2);margin-bottom:10px">Efetivar acordo</h3>
   <p style="line-height:1.7">${rnEsc(t.e.id)} · ${rnEsc(t.e.nome)}<br>Entrada: <b>${rnF(t.entrada)}</b>${t.entrada?' (será lançada como recebida hoje)':''}<br>${_rnSim.parcelas.length} parcelas, total <b>${rnF(v.soma)}</b><br>Se quebrar, volta a multa de ${rnF(t.d.multa)} + R$ 30/dia.</p>
   <div style="display:flex;gap:8px;margin-top:14px"><button class="rn-btn" onclick="rnFechar()">Cancelar</button><button class="rn-btn ouro" onclick="rnEnviar(_rnSim.payload,this)">Confirmar</button></div>`);
@@ -14107,8 +14114,8 @@ function rnRender(){
   const hoje=rnHoje(), ativos=_rnEmps.filter(e=>e.acordo).sort((a,b)=>a.proxVenc-b.proxVenc);
   const atras=ativos.filter(e=>e.acordo.vencidas.length);
   rnEl('rn-alerta').innerHTML=(_rnErro?`<div class="rn-box" style="border-color:var(--red)">Não consegui ler as abas de renegociação: ${rnEsc(_rnErro)}</div>`:'')+
-    atras.map(e=>`<div class="rn-box" style="border-color:var(--red)">⚠ <b>${rnEsc(e.nome)}</b> (${e.id}) está com ${e.acordo.vencidas.length} parcela(s) vencida(s), ${rnF(e.pendAtraso)}, há ${e.dias} dia(s).<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="rn-btn" onclick="rnBaixaAbrir('${e.id}')">Ele pagou: dar baixa</button><button class="rn-btn verm" onclick="rnQuebraAbrir('${e.id}')">Quebrar acordo</button></div></div>`).join('');
-  rnEl('rn-ativos').innerHTML=ativos.length?ativos.map(e=>{const a=e.acordo;return `<div class="rn-box"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><b style="color:var(--gold)">${e.id}</b> · ${rnEsc(e.nome)}</div><div>Restante <b>${rnF(a.restante)}</b></div></div>
+    atras.map(e=>`<div class="rn-box" style="border-color:var(--red)">⚠ <b>${rnEsc(e.nome)}</b> (${e.id}) está com ${e.acordo.vencidas.length} parcela(s) vencida(s), ${rnF(e.acordo.soAtraso?e.acordo.valVenc:e.pendAtraso)}, há ${e.acordo.soAtraso?e.acordo.diasAc:e.dias} dia(s).<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="rn-btn" onclick="rnBaixaAbrir('${e.id}')">Ele pagou: dar baixa</button><button class="rn-btn verm" onclick="rnQuebraAbrir('${e.id}')">Quebrar acordo</button></div></div>`).join('');
+  rnEl('rn-ativos').innerHTML=ativos.length?ativos.map(e=>{const a=e.acordo;return `<div class="rn-box"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><b style="color:var(--gold)">${e.id}</b> · ${rnEsc(e.nome)}${a.soAtraso?' · só multa + juros':''}</div><div>Restante <b>${rnF(a.restante)}</b></div></div>
     <div style="overflow-x:auto;margin:10px 0"><table class="rn-tab"><tr><th>#</th><th>Vence</th><th>Valor</th><th>Pago</th><th>Situação</th></tr>${a.par.map(p=>{const q=p.valor-p.pago<=0.009,at=!q&&p.venc<hoje;return `<tr><td>${p.n||'Entrada'}</td><td>${rnD(p.venc)}</td><td>${rnF(p.valor)}</td><td>${rnF(p.pago)}</td><td style="color:var(--${q?'green':at?'red':'muted'})">${q?'✓ Paga':at?'Vencida':p.pago?'Parcial':'Aberta'}</td></tr>`;}).join('')}</table></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="rn-btn ouro" onclick="rnBaixaAbrir('${e.id}')">💳 Baixar parcela</button><button class="rn-btn verm" onclick="rnQuebraAbrir('${e.id}')">Quebrar</button><button class="rn-btn" onclick="rnPDFAtivo('${e.id}')">📄 PDF</button></div></div>`;}).join(''):'<div class="rn-box" style="color:var(--muted)">Nenhum acordo ativo.</div>';
   const hist=_rnRen.filter(r=>r.status==='Concluída'||r.status==='Quebrada').reverse();
