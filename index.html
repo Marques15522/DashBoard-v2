@@ -848,6 +848,7 @@ html.cm-on #cm-mobile{display:block}
   <div class="sidebar-section-lbl">Ferramentas</div>
   <div class="nav-tab" data-tab="agenda" data-label="Agenda"><span class="tab-icon">📅</span><span class="tab-label">Agenda</span></div>
   <div class="nav-tab" data-tab="simulador" data-label="Simulador"><span class="tab-icon">🧮</span><span class="tab-label">Simulador</span></div>
+  <div class="nav-tab" data-tab="renegociacao" data-label="Renegociação"><span class="tab-icon">🤝</span><span class="tab-label">Renegociação</span></div>
   <div class="nav-tab" data-tab="fluxo90" data-label="Fluxo 90d"><span class="tab-icon">🔮</span><span class="tab-label">Fluxo 90d</span></div>
   <div class="nav-tab" data-tab="contratos" data-label="Contratos"><span class="tab-icon">📄</span><span class="tab-label">Contratos</span></div>
   <div class="nav-tab" data-tab="pagamentos" data-label="Pagamentos"><span class="tab-icon">💳</span><span class="tab-label">Pagamentos</span></div>
@@ -2312,6 +2313,27 @@ html.cm-on #cm-mobile{display:block}
 </div>
 
 <!-- FLUXO 90 DIAS -->
+<div id="tab-renegociacao" class="tab-panel">
+  <div class="section-label">RENEGOCIAÇÃO</div>
+  <div id="rn-alerta"></div>
+  <div class="rn-box"><div class="pg-lbl" style="margin-bottom:10px">Simulador de parcelamento</div>
+    <div class="rn-f" style="margin-bottom:10px"><label>Contrato</label><select id="rn-emp" onchange="rnTrocar()"></select></div>
+    <div class="rn-grid">
+      <div class="rn-f"><label>Desconto na multa (R$)</label><input id="rn-abat" type="number" value="" step="0.01" min="0" onchange="rnGerar()"></div>
+      <div class="rn-f"><label>Entrada (R$)</label><input id="rn-entrada" type="number" value="" step="0.01" min="0" onchange="rnGerar()"></div>
+      <div class="rn-f"><label>Tipo de juros</label><select id="rn-modo" onchange="rnGerar()"><option value="pct">% único</option><option value="am">% ao mês pelo prazo</option><option value="fixo">Valor fixo em R$</option></select></div>
+      <div class="rn-f"><label id="rn-taxa-lbl">Juros (% único)</label><input id="rn-taxa" type="number" value="20" step="0.01" min="0" onchange="rnGerar()"></div>
+      <div class="rn-f"><label>Nº de parcelas</label><input id="rn-n" type="number" value="4" min="1" max="60" onchange="rnGerar()"></div>
+      <div class="rn-f"><label>1ª parcela</label><input id="rn-primeira" type="date" value=""  onchange="rnGerar()"></div>
+      <div class="rn-f"><label>Intervalo inicial</label><select id="rn-intervalo" onchange="rnGerar()"><option value="7">Semanal</option><option value="15">Quinzenal</option><option value="m">Mensal</option></select></div>
+      <div class="rn-f"><label>Observação</label><input id="rn-obs" type="text"></div>
+    </div>
+    <div id="rn-res"></div>
+  </div>
+  <div class="section-label">ACORDOS ATIVOS</div><div id="rn-ativos"></div>
+  <div class="section-label">ENCERRADOS</div><div id="rn-hist"></div>
+</div>
+
 <div id="tab-fluxo90" class="tab-panel">
   <div class="section-label">PREVISÃO DE FLUXO — PRÓXIMOS 90 DIAS</div>
 
@@ -3310,6 +3332,7 @@ document.querySelectorAll('.nav-tab').forEach(tab=>{
     document.getElementById('tab-'+tab.dataset.tab).classList.add('active');
     if(tab.dataset.tab === 'simulador'){ calcDesagio(); calcOportunidade(); }
     if(tab.dataset.tab === 'investidores'){ invRender(); }
+    if(tab.dataset.tab === 'renegociacao'){ try{ rnRender(); }catch(e){ console.warn('rnRender:',e); } }
     if(tab.dataset.tab === 'pagamentos'){ try{ pgRender(); }catch(e){ console.warn('pgRender:',e); } }
     if(tab.dataset.tab === 'metas'){ try{ metasRenderAll(); }catch(e){ console.warn('metasRenderAll:',e); } setTimeout(()=>{ if(charts.metas) charts.metas.resize(); },100); }
     if(tab.dataset.tab === 'historico'){ try{ historicoRenderAll(); }catch(e){ console.warn('historicoRenderAll:',e); } setTimeout(()=>{ if(charts.histContratos) charts.histContratos.resize(); if(charts.histCapital) charts.histCapital.resize(); },100); }
@@ -3438,7 +3461,7 @@ function render(empRows,pagRows){
       const amort=parseNum(r[CP.amort]);
       const multa=parseNum(r[CP.multa]);
       const diasAtraso=parseNum(r[CP.diasAtraso]);
-      return{id:String(r[CP.id]).trim(),tipo:String(r[CP.tipo]||''),valor,data:parseDate(r[CP.data]),juros,amort,multa,diasAtraso};
+      return{id:String(r[CP.id]).trim(),tipo:String(r[CP.tipo]||''),valor,data:parseDate(r[CP.data]),juros,amort,multa,diasAtraso,obs:String(r[CP.obs]||'')};
     });
 
   // Parcelas pagas por contrato: contadas automaticamente pelos pagamentos já lançados na
@@ -3446,7 +3469,7 @@ function render(empRows,pagRows){
   // uma coluna preenchida manualmente. Assim, ao lançar o pagamento do cliente na data de
   // vencimento, a parcela é abatida sozinha.
   const pagsPorContrato={};
-  pags.forEach(p=>{ pagsPorContrato[p.id]=(pagsPorContrato[p.id]||0)+1; });
+  pags.forEach(p=>{ if(/\[REN\d+\]/.test(p.obs)) return; pagsPorContrato[p.id]=(pagsPorContrato[p.id]||0)+1; });
   emps.forEach(e=>{
     // Exposição real do contrato HOJE — separado do "Juros Total" contratado (que soma
     // todas as parcelas futuras). Para bullet (1 parcela) os dois coincidem. Para parcelado
@@ -3505,6 +3528,8 @@ function render(empRows,pagRows){
     e.amortPend=e.dias>0?Math.max(0,e.amortParcela-ap):e.amortParcela;
     e.pendAtraso=e.multaPend+e.jurosPend+e.amortPend;
   });
+
+  if(window.rnAplicar) rnAplicar(emps,pags,hoje);
 
   const ativos=emps.filter(e=>e.status==='ativo');
   const atrasado=emps.filter(e=>e.status==='atraso');
@@ -6027,6 +6052,8 @@ function _pgIso(d){
 }
 function _pgHoje(){ const h=new Date(); h.setHours(0,0,0,0); return h; }
 function _pgDados(e){
+  if(e.acordo) return { saldo:e.capAberto, juros:e.jurosPeriodo, multa:0, amortDev:e.amortParcela, dias:e.dias, multaAcum:0, multaPaga:0 };
+  if(e.rnMultaBase!=null) return { saldo:e.capAberto, juros:e.jurosPend, multa:e.multaPend, amortDev:e.amortPend, dias:e.dias, multaAcum:e.multaAcum, multaPaga:e.multaPaga };
   const dias=(e.status==='atraso'&&e.proxVenc)?Math.max(0,Math.floor((_pgHoje()-e.proxVenc)/86400000)):0;
   const emAtr = dias>0 && e.multaPend!=null;
   return { saldo:(e.capAberto!=null?e.capAberto:(e.saldo||e.capital||0)),
@@ -6052,6 +6079,8 @@ function pgAbrir(id){
 function pgReneg(id){
   const e=_ctEmps.find(x=>x.id===id);
   if(!e){ alert('Contrato não encontrado.'); return; }
+  if(e.acordo){ showTab('renegociacao'); return; }
+  if(e.status==='atraso'){ rnIr(e.id); return; }
   renegModalOpen(e.id, e.idCliente||'', e.nome, _pgIso(e.proxVenc));
 }
 function pgRender(){
@@ -8763,6 +8792,7 @@ let _renegEmpAtual = { idEmprestimo:'', idCliente:'', nome:'', proxVenc:'' };
 
 // Abre modal de pagamento com dados do empréstimo
 function pagModalOpen(idEmp, idCli, nome, saldo, juros, multa, dias, multaAcum, multaPaga, amortDev) {
+  if(window._rnEmps===undefined && typeof _rnEmps!=='undefined'){ const x=_rnEmps.find(z=>z.id===idEmp); if(x&&x.acordo){ rnBaixaAbrir(idEmp); return; } }
   multa = multa||0; dias = dias||0;
   _pagEmpAtual = { idEmprestimo: idEmp||'', idCliente: idCli||'', nome: nome||idEmp||'', saldo: saldo||0, juros: juros||0, multa: multa, dias: dias, multaAcum: multaAcum!=null?multaAcum:multa, multaPaga: multaPaga||0, amortDev: amortDev||0 };
   const totalSugerido = Number(saldo||0) + Number(juros||0) + multa;
@@ -10669,7 +10699,9 @@ async function loadData(mostrarLoading){
     pastaSalvarLocal();
 
     console.log('📊 Capital Investimentos — emp:',empRows.length,'pag:',pagRows.length);
+    if(window.rnCarregar) await rnCarregar();
     render(empRows,pagRows);
+    if(window.rnRender) try{ rnRender(); }catch(e){ console.warn('rnRender:',e); }
     error.classList.remove('show');
   }catch(err){
     console.error(err);
@@ -13840,6 +13872,258 @@ document.addEventListener('keydown',e=>{
 })();
 </script>
 
+<!-- ═══════════ MÓDULO DE RENEGOCIAÇÃO (V231) ═══════════ -->
+<style>
+.rn-box{background:var(--s1);border:1px solid var(--border2);border-radius:12px;padding:16px;margin-bottom:16px;min-width:0}
+.rn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.rn-f label{display:block;font-size:0.8rem;color:var(--muted);margin-bottom:4px;text-transform:uppercase;letter-spacing:.06em}
+.rn-f input,.rn-f select,.rn-in{width:100%;min-width:0;background:var(--s2);border:1px solid var(--border2);border-radius:8px;color:var(--text);font-family:'DM Mono',monospace;font-size:0.9rem;padding:8px 10px;outline:none}
+.rn-kpi{background:var(--s2);border-radius:10px;padding:11px 13px}.rn-kpi span{display:block;font-size:0.76rem;color:var(--muted);text-transform:uppercase}.rn-kpi b{font-size:1.1rem;font-weight:600}
+.rn-btn{background:var(--s3);border:1px solid var(--border2);border-radius:8px;color:var(--text);font-family:'DM Mono',monospace;font-size:0.86rem;padding:9px 14px;cursor:pointer}
+.rn-btn.ouro{background:linear-gradient(135deg,var(--gold),var(--gold2));color:#07090e;border:0;font-weight:700}.rn-btn.verm{border-color:var(--red);color:var(--red)}
+.rn-btn:disabled{opacity:.5;cursor:default}
+.rn-tab{width:100%;border-collapse:collapse;font-size:0.86rem}.rn-tab td,.rn-tab th{padding:6px;border-bottom:1px solid var(--border);text-align:left}
+#rn-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:100000;align-items:center;justify-content:center;padding:16px}
+#rn-modal>div{background:var(--s1);border:1px solid var(--border2);border-radius:14px;padding:20px;width:100%;max-width:440px;max-height:90vh;overflow:auto}
+</style>
+<div id="rn-modal"><div id="rn-modal-body"></div></div>
+<script>
+let _rnRen=[], _rnPar=[], _rnEmps=[], _rnSim={parcelas:[]}, _rnErro='';
+const rnR2=v=>Math.round((v+1e-9)*100)/100;
+const rnF=v=>'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const rnD=d=>d?d.toLocaleDateString('pt-BR'):'—';
+const rnIso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const rnDt=s=>{const p=String(s).split('-');return new Date(+p[0],p[1]-1,+p[2]);};
+const rnHoje=()=>{const d=new Date();d.setHours(0,0,0,0);return d;};
+const rnEsc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+function rnNum(v){let s=String(v==null?'':v).replace(/[R$\s]/g,'');if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');return parseFloat(s)||0;}
+const rnEl=id=>document.getElementById(id);
+
+async function rnCarregar(){
+  try{
+    const [r,p]=await Promise.all([fetchSheet(1710767606),fetchSheet(1516729728)]);
+    _rnRen=r.filter(l=>/^REN\d+/.test(String(l[0]).trim())).map(l=>({id:l[0].trim(),data:parseDate(l[1]),emp:String(l[2]).trim(),tipo:l[4],vencNovo:parseDate(l[6]),multaAntes:rnNum(l[11]),abat:rnNum(l[12]),entrada:rnNum(l[13]),jadic:rnNum(l[16]),status:String(l[18]||'').trim(),multaOrig:rnNum(l[19]),saldoAc:rnNum(l[20]),capAc:rnNum(l[21])}));
+    _rnPar=p.filter(l=>/^REN\d+/.test(String(l[0]).trim())).map(l=>({ren:l[0].trim(),n:rnNum(l[3]),venc:parseDate(l[4]),valor:rnNum(l[5]),pago:rnNum(l[6]),dataPg:parseDate(l[7]),status:String(l[8]||'').trim()}));
+    _rnErro='';
+  }catch(e){ _rnErro=e.message; console.warn('rnCarregar',e); }
+}
+
+// Ajusta os contratos depois do cálculo padrão do dash
+function rnAplicar(emps,pags,hoje){
+  _rnEmps=emps;
+  emps.forEach(e=>{
+    e.acordo=null; e.rnMultaBase=null;
+    if(e.status==='quitado') return;
+    const meus=_rnRen.filter(r=>r.emp===e.id);
+    const ren=meus.filter(r=>r.status==='Ativa').pop();
+    if(ren){
+      const par=_rnPar.filter(p=>p.ren===ren.id).sort((a,b)=>a.n-b.n);
+      const abertas=par.filter(p=>p.valor-p.pago>0.009);
+      if(!abertas.length) return;
+      const venc=abertas.filter(p=>p.venc<hoje), prox=abertas[0];
+      const restante=rnR2(abertas.reduce((s,p)=>s+p.valor-p.pago,0));
+      const falta=rnR2(prox.valor-prox.pago);
+      const naoCap=Math.max(0,restante-e.capAberto);
+      const frac=restante>0?naoCap/restante:0, jP=rnR2(falta*frac);
+      const atrasoVal=rnR2(venc.reduce((s,p)=>s+p.valor-p.pago,0));
+      e.acordo={ren,par,abertas,vencidas:venc,restante,prox};
+      e.status=venc.length?'atraso':'ativo';
+      e.proxVenc=prox.venc;
+      e.dias=venc.length?Math.floor((hoje-prox.venc)/86400000):0;
+      e.multaAcum=e.multaPaga=e.multaPend=0;
+      e.capitalRestante=e.capAberto; e.jurosAtual=e.jProx=e.jurosPeriodo=e.jurosPend=jP;
+      e.amortParcela=e.amortPend=rnR2(falta-jP);
+      e.pendAtraso=atrasoVal;
+      e.parcelasPagas=par.filter(p=>p.n>0&&p.valor-p.pago<=0.009).length;
+      return;
+    }
+    // Acordo quebrado: volta a multa original em aberto + R$30/dia desde a quebra
+    const q=meus.filter(r=>r.status==='Quebra').pop();
+    if(q&&q.data){
+      let pago=0;
+      pags.forEach(p=>{ if(p.id===e.id&&p.data&&p.data>=q.data&&!/\[REN\d+\]/.test(p.obs||'')) pago+=p.multa||0; });
+      e.rnMultaBase=q.multaAntes;
+      e.multaAcum=q.multaAntes+e.dias*30; e.multaPaga=pago;
+      e.multaPend=Math.max(0,e.multaAcum-pago);
+      if(!e.dias){ e.jurosPend=e.jurosPeriodo; e.amortPend=e.amortParcela; }
+      e.pendAtraso=e.multaPend+e.jurosPend+e.amortPend;
+    }
+  });
+}
+
+// ── SIMULADOR ────────────────────────────────────────────────
+function rnEmpSel(){ return _rnEmps.find(e=>e.id===rnEl('rn-emp').value); }
+function rnDivida(e){
+  const saldo=rnR2(e.saldo||0);
+  const multa=rnR2(e.multaPend||0);
+  return {saldo,multa,cap:Math.min(e.capAberto,saldo)};
+}
+function rnPopular(){
+  const s=rnEl('rn-emp'), atual=s.value;
+  const l=_rnEmps.filter(e=>e.status!=='quitado'&&!e.acordo).sort((a,b)=>(b.dias||0)-(a.dias||0));
+  s.innerHTML='<option value="">Escolha o contrato…</option>'+l.map(e=>`<option value="${rnEsc(e.id)}">${rnEsc(e.id)} · ${rnEsc(e.nome)}${e.dias?' · '+e.dias+'d de atraso':''}</option>`).join('');
+  if(l.some(e=>e.id===atual)) s.value=atual;
+}
+function rnTrocar(){ rnEl('rn-abat').value=''; rnEl('rn-entrada').value=''; rnGerar(); }
+function rnTermos(){
+  const e=rnEmpSel(); if(!e) return null;
+  const d=rnDivida(e), abat=Math.min(rnNum(rnEl('rn-abat').value),d.multa), base=rnR2(d.saldo+d.multa-abat);
+  const entrada=Math.min(rnNum(rnEl('rn-entrada').value),base);
+  return {e,d,abat,base,entrada,fin:rnR2(base-entrada),modo:rnEl('rn-modo').value,taxa:rnNum(rnEl('rn-taxa').value)};
+}
+function rnJuros(t,datas){
+  if(t.modo==='pct') return rnR2(t.fin*t.taxa/100);
+  if(t.modo==='am'){ const ult=datas[datas.length-1]; return rnR2(t.fin*t.taxa/100*Math.max(0,(ult-rnHoje())/86400000)/30); }
+  return rnR2(t.taxa);
+}
+function rnDatas(n){
+  const ini=rnDt(rnEl('rn-primeira').value||rnIso(new Date(Date.now()+7*864e5))), iv=rnEl('rn-intervalo').value;
+  return Array.from({length:n},(_,i)=>{
+    if(iv==='m'){ const d=new Date(ini.getFullYear(),ini.getMonth()+i,1); d.setDate(Math.min(ini.getDate(),new Date(d.getFullYear(),d.getMonth()+1,0).getDate())); return d; }
+    const d=new Date(ini); d.setDate(d.getDate()+i*+iv); return d;
+  });
+}
+function rnDividir(total,n){ const v=Math.floor(total/n*100+1e-6)/100; return Array.from({length:n},(_,i)=>i<n-1?v:rnR2(total-v*(n-1))); }
+function rnGerar(){
+  const t=rnTermos(); _rnSim.parcelas=[];
+  if(t){
+    const n=Math.max(1,Math.min(60,parseInt(rnEl('rn-n').value)||1)), datas=rnDatas(n);
+    const vals=rnDividir(rnR2(t.fin+rnJuros(t,datas)),n);
+    _rnSim.parcelas=datas.map((d,i)=>({venc:rnIso(d),valor:vals[i]}));
+  }
+  rnPintar();
+}
+function rnEditar(i,k,v){
+  const p=_rnSim.parcelas[i]; if(k==='venc'){ if(v) p.venc=v; } else p.valor=rnR2(rnNum(v));
+  rnPintar();
+}
+// Redistribui o total nas parcelas mantendo as datas editadas
+function rnRedividir(){
+  const t=rnTermos(), ps=_rnSim.parcelas; if(!t||!ps.length) return;
+  const datas=ps.map(p=>rnDt(p.venc)).sort((a,b)=>a-b), vals=rnDividir(rnR2(t.fin+rnJuros(t,datas)),ps.length);
+  _rnSim.parcelas=datas.map((d,i)=>({venc:rnIso(d),valor:vals[i]})); rnPintar();
+}
+function rnValidar(){
+  const t=rnTermos(), ps=_rnSim.parcelas;
+  if(!t) return {erro:'Escolha um contrato.'};
+  const datas=ps.map(p=>rnDt(p.venc)), j=ps.length?rnJuros(t,[...datas].sort((a,b)=>a-b)):0;
+  const alvo=rnR2(t.fin+j), soma=rnR2(ps.reduce((s,p)=>s+p.valor,0));
+  let erro='';
+  if(t.fin<=0) erro='Não sobra valor para parcelar.';
+  else if(ps.some(p=>!(p.valor>0))) erro='Há parcela com valor zerado.';
+  else if(datas.some((d,i)=>d<rnHoje()||(i&&d<=datas[i-1]))) erro='As datas precisam ser de hoje em diante e em ordem crescente.';
+  else if(Math.abs(soma-alvo)>0.011) erro='As parcelas somam '+rnF(soma)+' e deveriam somar '+rnF(alvo)+'. Ajuste ou clique em "Redividir".';
+  return {t,j,alvo,soma,erro,total:rnR2(t.base+j),datas};
+}
+function rnPintar(){
+  const out=rnEl('rn-res'), t=rnTermos();
+  rnEl('rn-taxa-lbl').textContent={pct:'Juros (% único)',am:'Juros (% ao mês)',fixo:'Juros (R$)'}[rnEl('rn-modo').value];
+  if(!t){ out.innerHTML=''; return; }
+  const v=rnValidar(), ps=_rnSim.parcelas, ult=v.datas[v.datas.length-1];
+  const dias=ult?Math.round((ult-rnHoje())/864e5):0, receber=rnR2(t.entrada+v.soma), lucro=rnR2(receber-t.d.cap);
+  const k=(l,val,c)=>`<div class="rn-kpi"><span>${l}</span><b style="color:var(--${c||'text'})">${val}</b></div>`;
+  let acum=t.entrada, rec=acum>=t.d.cap?'na entrada':'';
+  ps.forEach(p=>{ acum+=p.valor; if(!rec&&acum>=t.d.cap-0.009) rec=rnD(rnDt(p.venc)); });
+  const comp=[2,4,6,8,12].map(n=>{const ds=rnDatas(n),j=rnJuros(t,ds),tot=rnR2(t.fin+j);return `<tr><td>${n}x</td><td>${rnF(rnDividir(tot,n)[0])}</td><td>${rnF(j)}</td><td style="color:var(--green)">${rnF(t.entrada+tot-t.d.cap)}</td><td>${rnD(ds[n-1])}</td><td><button class="rn-btn" onclick="rnEl('rn-n').value=${n};rnGerar()">usar</button></td></tr>`;}).join('');
+  out.innerHTML=`<div class="rn-grid" style="margin:14px 0">
+    ${k('Saldo (capital + juros)',rnF(t.d.saldo))}${k('Multa em aberto',rnF(t.d.multa),'red')}${k('Dívida hoje',rnF(t.d.saldo+t.d.multa),'gold2')}${k('A parcelar',rnF(t.fin))}
+    ${k('Juros adicional',rnF(v.j)+(t.fin?' ('+(v.j/t.fin*100).toFixed(1).replace('.',',')+'%)':''),'purple')}${k('Total do acordo',rnF(receber+0),'gold2')}${k('Lucro sobre capital em aberto',rnF(lucro),lucro>=0?'green':'red')}${k('Prazo',dias+' dias · até '+rnD(ult))}${k('Capital recuperado em',rec||'—','blue')}</div>
+    <div style="overflow-x:auto"><table class="rn-tab"><tr><th>#</th><th>Vencimento</th><th>Valor (R$)</th></tr>
+    ${ps.map((p,i)=>`<tr><td>${i+1}</td><td><input class="rn-in" type="date" value="${p.venc}" onchange="rnEditar(${i},'venc',this.value)"></td><td><input class="rn-in" type="number" step="0.01" value="${p.valor.toFixed(2)}" onchange="rnEditar(${i},'valor',this.value)"></td></tr>`).join('')}</table></div>
+    ${v.erro?`<div style="color:var(--red);margin-top:10px">⚠ ${v.erro}</div>`:''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="rn-btn" onclick="rnRedividir()">↺ Redividir</button><button class="rn-btn" onclick="rnPDF()" ${v.erro?'disabled':''}>📄 PDF para o cliente</button><button class="rn-btn ouro" onclick="rnEfetivar()" ${v.erro?'disabled':''}>✅ Efetivar acordo</button></div>
+    <div class="pg-lbl" style="margin:18px 0 6px">Comparar prazos (mesmas condições)</div>
+    <div style="overflow-x:auto"><table class="rn-tab"><tr><th>Parcelas</th><th>Valor</th><th>Juros adic.</th><th>Lucro</th><th>Termina</th><th></th></tr>${comp}</table></div>`;
+}
+
+// ── ENVIO ────────────────────────────────────────────────────
+function rnAbrirModal(html){ rnEl('rn-modal-body').innerHTML=html+'<div id="rn-st" style="margin-top:10px;font-size:0.86rem"></div>'; rnEl('rn-modal').style.display='flex'; }
+function rnFechar(){ rnEl('rn-modal').style.display='none'; }
+async function rnEnviar(payload,btn){
+  const url=localStorage.getItem('pag_script_url')||'', st=rnEl('rn-st');
+  if(!url){ st.textContent='❌ Configure a URL do Apps Script na tela de pagamento.'; return; }
+  btn.disabled=true; st.style.color='var(--blue)'; st.textContent='⏳ Gravando na planilha…';
+  try{
+    const j=await (await fetch(url,{method:'POST',body:JSON.stringify(payload)})).json();
+    if(!j.ok) throw new Error(j.erro||'O Apps Script não reconheceu a ação. Confira a instalação do arquivo Renegociacao.gs.');
+    st.style.color='var(--green)'; st.textContent='✅ '+j.mensagem;
+    setTimeout(()=>{ rnFechar(); _rnSim.parcelas=[]; rnEl('rn-emp').value=''; rnPintar(); carregarDados(); },2200);
+  }catch(err){ st.style.color='var(--red)'; st.textContent='❌ '+err.message; btn.disabled=false; }
+}
+function rnEfetivar(){
+  const v=rnValidar(); if(v.erro) return;
+  const t=v.t;
+  _rnSim.payload={action:'renegCriar',idEmprestimo:t.e.id,data:rnIso(new Date()),saldo:t.d.saldo,multaAberta:t.d.multa,abatimento:t.abat,entrada:t.entrada,jurosAdic:v.j,modoJuros:{pct:'% único',am:'% ao mês',fixo:'Valor fixo'}[t.modo],taxaJuros:t.taxa,parcelas:_rnSim.parcelas,obs:rnEl('rn-obs').value};
+  rnAbrirModal(`<h3 style="color:var(--gold2);margin-bottom:10px">Efetivar acordo</h3>
+  <p style="line-height:1.7">${rnEsc(t.e.id)} · ${rnEsc(t.e.nome)}<br>Entrada: <b>${rnF(t.entrada)}</b>${t.entrada?' (será lançada como recebida hoje)':''}<br>${_rnSim.parcelas.length} parcelas, total <b>${rnF(v.soma)}</b><br>Se quebrar, volta a multa de ${rnF(t.d.multa)} + R$ 30/dia.</p>
+  <div style="display:flex;gap:8px;margin-top:14px"><button class="rn-btn" onclick="rnFechar()">Cancelar</button><button class="rn-btn ouro" onclick="rnEnviar(_rnSim.payload,this)">Confirmar</button></div>`);
+}
+function rnBaixaAbrir(id){
+  const e=_rnEmps.find(x=>x.id===id), a=e&&e.acordo; if(!a) return;
+  const chave='b'+Date.now().toString(36);
+  rnAbrirModal(`<h3 style="color:var(--gold2);margin-bottom:10px">Baixar parcela</h3><p style="margin-bottom:12px">${rnEsc(id)} · ${rnEsc(e.nome)}<br>Parcela ${a.prox.n} · vence ${rnD(a.prox.venc)} · restante do acordo ${rnF(a.restante)}</p>
+  <div class="rn-grid"><div class="rn-f"><label>Valor recebido</label><input id="rn-bx-v" type="number" step="0.01" value="${(a.prox.valor-a.prox.pago).toFixed(2)}"></div><div class="rn-f"><label>Data</label><input id="rn-bx-d" type="date" value="${rnIso(new Date())}"></div></div>
+  <div style="font-size:0.8rem;color:var(--muted);margin-top:8px">Valor menor fica como parcial; valor maior adianta as próximas.</div>
+  <div style="display:flex;gap:8px;margin-top:14px"><button class="rn-btn" onclick="rnFechar()">Cancelar</button><button class="rn-btn ouro" onclick="rnEnviar({action:'renegBaixar',idReneg:'${a.ren.id}',chave:'${chave}',valor:rnNum(rnEl('rn-bx-v').value.replace('.',',')),data:rnEl('rn-bx-d').value},this)">Registrar</button></div>`);
+}
+function rnQuebraAbrir(id){
+  const e=_rnEmps.find(x=>x.id===id), a=e&&e.acordo; if(!a) return;
+  const pago=rnR2(a.par.reduce((s,p)=>s+p.pago,0)), r=a.ren;
+  const multaDiv=rnR2(Math.max(0,r.multaAntes-Math.max(0,pago-(r.saldoAc+0))));
+  const multaSo=rnR2(Math.max(0,r.multaAntes-pago));
+  const saldoSo=rnR2(r.saldoAc-Math.max(0,pago-r.multaAntes));
+  const saldoDiv=rnR2(Math.max(0,r.saldoAc-pago));
+  rnAbrirModal(`<h3 style="color:var(--red);margin-bottom:10px">Quebrar acordo ${r.id}</h3><p style="margin-bottom:12px">${rnEsc(id)} · ${rnEsc(e.nome)}<br>Já pago no acordo: <b>${rnF(pago)}</b>. O desconto de multa (${rnF(r.abat)}) é perdido.</p>
+  <label style="display:block;margin-bottom:10px"><input type="radio" name="rn-q" value="divida"> Abater da dívida (capital e juros primeiro)<br><small style="color:var(--muted)">Fica: saldo ${rnF(saldoDiv)} + multa ${rnF(multaDiv)}</small></label>
+  <label style="display:block;margin-bottom:10px"><input type="radio" name="rn-q" value="multa"> Abater só da multa<br><small style="color:var(--muted)">Fica: saldo ${rnF(saldoSo)} + multa ${rnF(multaSo)}</small></label>
+  <div class="rn-f"><label>Data da quebra (multa de R$ 30/dia a partir dela)</label><input id="rn-q-d" type="date" value="${rnIso(new Date())}"></div>
+  <div style="display:flex;gap:8px;margin-top:14px"><button class="rn-btn" onclick="rnFechar()">Cancelar</button><button class="rn-btn verm" onclick="const m=document.querySelector('input[name=rn-q]:checked');if(!m){rnEl('rn-st').textContent='Escolha uma das opções.';return;}rnEnviar({action:'renegQuebrar',idReneg:'${r.id}',modo:m.value,data:rnEl('rn-q-d').value},this)">Confirmar quebra</button></div>`);
+}
+
+// ── PDF PARA O CLIENTE ───────────────────────────────────────
+function rnDocumento(nome,total,entrada,ps){
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>Acordo de Parcelamento</title><style>
+  *{margin:0;padding:0;box-sizing:border-box}body{font-family:Arial,sans-serif;color:#1a1a2e;-webkit-print-color-adjust:exact;print-color-adjust:exact}.pg{max-width:720px;margin:0 auto;padding:32px 40px}
+  .h{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #c9922a;padding-bottom:14px;margin-bottom:20px}.m{font-size:20px;font-weight:700;color:#c9922a}.s{font-size:12px;color:#777;text-align:right}
+  .hero{background:#1a1a2e;color:#fff;border-radius:12px;padding:18px 22px;display:flex;justify-content:space-between;gap:12px;margin-bottom:18px}.l{font-size:11px;color:#c9922a;text-transform:uppercase;letter-spacing:.1em;margin-bottom:4px}.v{font-size:22px;font-weight:700}
+  table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;font-size:11px;text-transform:uppercase;color:#c9922a;border-bottom:2px solid #c9922a;padding:7px}td{padding:7px;border-bottom:1px solid #ede8df}
+  .r{background:#fef9f0;border:1px solid #c9922a;border-radius:10px;padding:14px 18px;font-size:12.5px;line-height:1.7;margin-top:18px}@page{size:A4;margin:8mm}</style></head><body><div class="pg">
+  <div class="h"><div class="m">Capital Investimentos</div><div class="s">Acordo de Parcelamento<br>${new Date().toLocaleDateString('pt-BR')}</div></div>
+  <div class="hero"><div><div class="l">Cliente</div><div class="v" style="font-size:18px">${rnEsc(nome)}</div></div><div style="text-align:right"><div class="l">Total do acordo</div><div class="v">${rnF(total)}</div></div></div>
+  <table><tr><th>Parcela</th><th>Vencimento</th><th>Valor</th></tr>${entrada?`<tr><td>Entrada</td><td>${new Date().toLocaleDateString('pt-BR')}</td><td>${rnF(entrada)}</td></tr>`:''}${ps.map((p,i)=>`<tr><td>${i+1}/${ps.length}</td><td>${rnD(rnDt(p.venc))}</td><td>${rnF(p.valor)}</td></tr>`).join('')}</table>
+  <div class="r"><b>Condições</b><br>• Cada parcela deve ser paga até a data de vencimento.<br>• O atraso de qualquer parcela quebra o acordo: volta a valer a dívida original, sem os descontos concedidos, com multa de R$ 30,00 por dia a partir da quebra.</div></div>
+  <script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`;
+}
+function rnPDF(){
+  const v=rnValidar(); if(v.erro) return;
+  const w=window.open('','_blank'); if(!w){ alert('Permita pop-ups para gerar o PDF.'); return; }
+  w.document.write(rnDocumento(v.t.e.nome,rnR2(v.t.entrada+v.soma),v.t.entrada,_rnSim.parcelas)); w.document.close();
+}
+
+// ── TELA ─────────────────────────────────────────────────────
+function rnRender(){
+  if(!rnEl('rn-emp')) return;
+  rnPopular();
+  const hoje=rnHoje(), ativos=_rnEmps.filter(e=>e.acordo).sort((a,b)=>a.proxVenc-b.proxVenc);
+  const atras=ativos.filter(e=>e.acordo.vencidas.length);
+  rnEl('rn-alerta').innerHTML=(_rnErro?`<div class="rn-box" style="border-color:var(--red)">Não consegui ler as abas de renegociação: ${rnEsc(_rnErro)}</div>`:'')+
+    atras.map(e=>`<div class="rn-box" style="border-color:var(--red)">⚠ <b>${rnEsc(e.nome)}</b> (${e.id}) está com ${e.acordo.vencidas.length} parcela(s) vencida(s), ${rnF(e.pendAtraso)}, há ${e.dias} dia(s).<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="rn-btn" onclick="rnBaixaAbrir('${e.id}')">Ele pagou: dar baixa</button><button class="rn-btn verm" onclick="rnQuebraAbrir('${e.id}')">Quebrar acordo</button></div></div>`).join('');
+  rnEl('rn-ativos').innerHTML=ativos.length?ativos.map(e=>{const a=e.acordo;return `<div class="rn-box"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><b style="color:var(--gold)">${e.id}</b> · ${rnEsc(e.nome)}</div><div>Restante <b>${rnF(a.restante)}</b></div></div>
+    <div style="overflow-x:auto;margin:10px 0"><table class="rn-tab"><tr><th>#</th><th>Vence</th><th>Valor</th><th>Pago</th><th>Situação</th></tr>${a.par.map(p=>{const q=p.valor-p.pago<=0.009,at=!q&&p.venc<hoje;return `<tr><td>${p.n||'Entrada'}</td><td>${rnD(p.venc)}</td><td>${rnF(p.valor)}</td><td>${rnF(p.pago)}</td><td style="color:var(--${q?'green':at?'red':'muted'})">${q?'✓ Paga':at?'Vencida':p.pago?'Parcial':'Aberta'}</td></tr>`;}).join('')}</table></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="rn-btn ouro" onclick="rnBaixaAbrir('${e.id}')">💳 Baixar parcela</button><button class="rn-btn verm" onclick="rnQuebraAbrir('${e.id}')">Quebrar</button><button class="rn-btn" onclick="rnPDFAtivo('${e.id}')">📄 PDF</button></div></div>`;}).join(''):'<div class="rn-box" style="color:var(--muted)">Nenhum acordo ativo.</div>';
+  const hist=_rnRen.filter(r=>r.status==='Concluída'||r.status==='Quebrada').reverse();
+  rnEl('rn-hist').innerHTML=hist.length?'<div class="rn-box">'+hist.map(r=>`<div style="padding:5px 0">${r.id} · ${rnEsc(r.emp)} · ${rnD(r.data)} · <span style="color:var(--${r.status==='Quebrada'?'red':'green'})">${r.status}</span></div>`).join('')+'</div>':'';
+  if(rnEmpSel()&&_rnSim.parcelas.length) rnPintar(); else if(!rnEmpSel()) rnEl('rn-res').innerHTML='';
+}
+function rnPDFAtivo(id){
+  const e=_rnEmps.find(x=>x.id===id), a=e.acordo, ent=a.par.find(p=>p.n===0), ps=a.par.filter(p=>p.n>0);
+  const w=window.open('','_blank'); if(!w){ alert('Permita pop-ups para gerar o PDF.'); return; }
+  w.document.write(rnDocumento(e.nome,a.par.reduce((s,p)=>s+p.valor,0),ent?ent.valor:0,ps.map(p=>({venc:rnIso(p.venc),valor:p.valor})))); w.document.close();
+}
+function rnIr(id){
+  showTab('renegociacao'); rnPopular(); rnEl('rn-emp').value=id; rnTrocar(); window.scrollTo(0,0);
+}
+</script>
 </body>
 </html>
 
