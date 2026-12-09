@@ -1724,6 +1724,7 @@ html.cm-on #cm-mobile{display:block}
     <div class="card"><div class="card-header"><div><div class="card-title">🔮 Previsão de Inadimplência</div><div class="card-desc">Estimativa baseada no perfil da carteira</div></div><div class="card-badge">PREVISÃO</div></div><div id="previsaoInadim"></div></div>
   </div>
   <div class="card"><div class="card-header"><div><div class="card-title">📊 Evolução da Inadimplência</div><div class="card-desc">Tendência de inadimplência ao longo do tempo</div></div><div class="card-badge">TENDÊNCIA</div></div><div class="chart-wrap tall"><canvas id="chartEvolInadim"></canvas></div></div>
+  <div class="card"><div class="card-header"><div><div class="card-title">🕓 Histórico de Inadimplência</div><div class="card-desc">% do capital em aberto em atraso, dia a dia — guarda também quem entrou, saiu, quitou ou renegociou</div></div><div class="card-badge">HISTÓRICO</div></div><div id="inadHistBox"></div></div>
 </div>
 
 <!-- CLIENTES -->
@@ -4864,7 +4865,169 @@ function render(empRows,pagRows){
 
   // HISTÓRICO MENSAL — atualiza com os dados já processados
   try { historicoAtualizar(emps, pags, clientes); } catch(e){ console.warn('historicoAtualizar:', e); }
+  try { inadimLog(emps, pags, abertos, atrasado, hoje); } catch(e){ console.warn('inadimLog:', e); }
 }
+
+// ══════════════════════════════════════════════════════════════
+// HISTÓRICO DE INADIMPLÊNCIA (V233) — base: capital em aberto
+// Guarda 1 snapshot por dia + eventos de entrada/saída da inadimplência.
+// Local (localStorage) + sincronização opcional com a aba "Histórico Inadimplência".
+// ══════════════════════════════════════════════════════════════
+// GID da aba "Histórico Inadimplência" — enquanto for 0, o histórico fica só neste dispositivo.
+const GID_INAD = 0;
+const INAD_KEY = 'inadimHistV1';
+const INAD_LIMITE = 0.20; // faixa considerada "alta"
+let _inadPeriodo = 90;
+
+function inadLoad(){
+  try{ const o=JSON.parse(localStorage.getItem(INAD_KEY)||'null'); if(o&&o.snaps) return o; }catch(e){}
+  return {snaps:[], evts:[], estado:{}};
+}
+function inadSave(o){ try{ localStorage.setItem(INAD_KEY, JSON.stringify(o)); }catch(e){} }
+function inadIso(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function inadBR(iso){ const p=String(iso).split('-'); return p.length===3?`${p[2]}/${p[1]}/${p[0]}`:iso; }
+function inadPost(payload){
+  const u=localStorage.getItem('pag_script_url')||'';
+  if(!u||!GID_INAD) return;
+  fetch(u,{method:'POST',body:JSON.stringify(payload)}).catch(()=>{});
+}
+
+function inadimLog(emps, pags, abertos, atrasado, hoje){
+  if(!emps||!emps.length) return;
+  const H=hoje instanceof Date?hoje:new Date();
+  const dia=inadIso(H);
+  const db=inadLoad();
+  const capAb=abertos.reduce((s,e)=>s+(Number(e.capAberto)||0),0);
+  const capAtr=atrasado.reduce((s,e)=>s+(Number(e.capAberto)||0),0);
+  const snap={d:dia,capAb:Math.round(capAb*100)/100,capAtr:Math.round(capAtr*100)/100,
+    pct:capAb>0?capAtr/capAb:0,nAb:abertos.length,nAtr:atrasado.length};
+  const i=db.snaps.findIndex(s=>s.d===dia);
+  const mudou=i<0||db.snaps[i].capAtr!==snap.capAtr||db.snaps[i].capAb!==snap.capAb||db.snaps[i].nAtr!==snap.nAtr;
+  if(i>=0) db.snaps[i]=snap; else db.snaps.push(snap);
+  db.snaps.sort((a,b)=>a.d<b.d?-1:1);
+
+  // Eventos: compara com o estado da última abertura
+  const novoEstado={};
+  const novos=[];
+  const primeiraVez=Object.keys(db.estado).length===0 && db.snaps.length===1 && !db.evts.length;
+  emps.forEach(e=>{
+    const id=String(e.id);
+    const emAtraso=e.status==='atraso';
+    const ant=db.estado[id];
+    if(emAtraso){
+      novoEstado[id]={atraso:true,cap:Number(e.capAberto)||0,nome:e.nome||'',dias:e.dias||0,desde:(ant&&ant.atraso&&ant.desde)||dia};
+      if(!primeiraVez && !(ant&&ant.atraso)) novos.push({id,nome:e.nome||'',tipo:'entrada',motivo:'atraso',data:dia,cap:Number(e.capAberto)||0,dias:e.dias||0});
+    }else{
+      novoEstado[id]={atraso:false,cap:Number(e.capAberto)||0,nome:e.nome||'',dias:0};
+      if(ant&&ant.atraso){
+        const motivo=e.status==='quitado'?'quitado':(e.acordo?'renegociado':'regularizado');
+        novos.push({id,nome:e.nome||'',tipo:'saida',motivo,data:dia,cap:ant.cap||0,dias:ant.dias||0,desde:ant.desde||''});
+      }
+    }
+  });
+  // contratos que sumiram da base enquanto estavam em atraso
+  Object.keys(db.estado).forEach(id=>{
+    if(!(id in novoEstado)&&db.estado[id].atraso){
+      const a=db.estado[id];
+      novos.push({id,nome:a.nome,tipo:'saida',motivo:'removido',data:dia,cap:a.cap,dias:a.dias,desde:a.desde||''});
+    }
+  });
+  const novosUnicos=novos.filter(ev=>!db.evts.some(x=>x.id===ev.id&&x.data===ev.data&&x.tipo===ev.tipo));
+  novosUnicos.forEach(ev=>db.evts.push(ev));
+  db.estado=novoEstado;
+  inadSave(db);
+  if(mudou) inadPost({action:'registrarSnapshotInadim',...snap});
+  novosUnicos.forEach(ev=>inadPost({action:'registrarEventoInadim',...ev}));
+  inadimRender();
+}
+
+// Mescla o que está na planilha (outros dispositivos) com o histórico local
+async function inadSincronizarPlanilha(){
+  if(!GID_INAD) return;
+  try{
+    const rows=await fetchSheet(GID_INAD);
+    const db=inadLoad();
+    rows.forEach(r=>{
+      const t=String(r[0]||'').trim();
+      if(t==='snap'&&r[1]){
+        const d=String(r[1]).trim();
+        if(!db.snaps.some(s=>s.d===d)) db.snaps.push({d,capAb:invParseNumBR(r[2]),capAtr:invParseNumBR(r[3]),pct:invParseNumBR(r[4]),nAb:invParseNumBR(r[5]),nAtr:invParseNumBR(r[6])});
+      }else if(t==='evt'&&r[1]){
+        const ev={data:String(r[1]).trim(),id:String(r[2]||'').trim(),nome:String(r[3]||'').trim(),tipo:String(r[4]||'').trim(),motivo:String(r[5]||'').trim(),cap:invParseNumBR(r[6]),dias:invParseNumBR(r[7])};
+        if(!db.evts.some(x=>x.id===ev.id&&x.data===ev.data&&x.tipo===ev.tipo)) db.evts.push(ev);
+      }
+    });
+    db.snaps.sort((a,b)=>a.d<b.d?-1:1);
+    db.evts.sort((a,b)=>a.data<b.data?-1:1);
+    inadSave(db); inadimRender();
+  }catch(e){ console.warn('Sync inadimplência falhou (usando local):',e.message); }
+}
+
+function inadSetPeriodo(n){ _inadPeriodo=n; inadimRender(); }
+
+function inadimRender(){
+  const box=document.getElementById('inadHistBox'); if(!box) return;
+  const db=inadLoad();
+  let snaps=db.snaps;
+  if(_inadPeriodo>0){
+    const lim=new Date(); lim.setDate(lim.getDate()-_inadPeriodo);
+    const li=inadIso(lim); snaps=snaps.filter(s=>s.d>=li);
+  }
+  const btn=(n,l)=>`<button class="ct-filter-btn${_inadPeriodo===n?' active':''}" onclick="inadSetPeriodo(${n})">${l}</button>`;
+  const filtros=`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${btn(30,'30 dias')}${btn(90,'90 dias')}${btn(180,'6 meses')}${btn(365,'1 ano')}${btn(0,'Tudo')}</div>`;
+  if(!snaps.length){
+    box.innerHTML=filtros+`<div style="color:var(--muted);font-size:0.9rem;padding:14px 0">Ainda sem histórico neste período. O registro começa hoje e é atualizado a cada vez que o dash é aberto/atualizado.</div>`;
+    destroyChart('inadHist'); return;
+  }
+  const atual=snaps[snaps.length-1];
+  const pico=snaps.reduce((m,s)=>s.pct>m.pct?s:m,snaps[0]);
+  const media=snaps.reduce((s,x)=>s+x.pct,0)/snaps.length;
+  const diasAlta=snaps.filter(s=>s.pct>=INAD_LIMITE).length;
+  const kpi=(l,v,sub,cor)=>`<div class="kpi" style="flex:1;min-width:130px"><div style="font-size:0.78rem;color:var(--muted);letter-spacing:0.08em">${l}</div><div style="font-size:1.35rem;color:${cor||'var(--text)'}">${v}</div><div style="font-size:0.78rem;color:var(--muted)">${sub||''}</div></div>`;
+  const corAt=atual.pct>=INAD_LIMITE?'var(--red)':atual.pct>=0.1?'var(--gold2)':'var(--green)';
+  const kpis=`<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+    ${kpi('ATUAL',pct(atual.pct),fmt(atual.capAtr)+' de '+fmt(atual.capAb),corAt)}
+    ${kpi('PICO',pct(pico.pct),inadBR(pico.d),'var(--red)')}
+    ${kpi('MÉDIA',pct(media),snaps.length+' dia(s) registrado(s)')}
+    ${kpi('DIAS ≥ '+Math.round(INAD_LIMITE*100)+'%',diasAlta,'no período',diasAlta?'var(--red)':'var(--green)')}</div>`;
+
+  // Períodos de inadimplência alta (sequências de registros ≥ limite)
+  const per=[]; let cur=null;
+  snaps.forEach(s=>{
+    if(s.pct>=INAD_LIMITE){ if(!cur) cur={ini:s.d,fim:s.d,max:s.pct}; else{cur.fim=s.d; if(s.pct>cur.max)cur.max=s.pct;} }
+    else if(cur){ per.push(cur); cur=null; }
+  });
+  if(cur){ cur.aberto=true; per.push(cur); }
+  const perHtml=per.length?per.slice().reverse().map(p=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border2);font-size:0.9rem"><span>${inadBR(p.ini)}${p.fim!==p.ini?' → '+inadBR(p.fim):''}${p.aberto?' <span style="color:var(--red)">(em andamento)</span>':''}</span><span style="color:var(--red)">pico ${pct(p.max)}</span></div>`).join(''):`<div style="color:var(--muted);font-size:0.9rem">Nenhum período acima de ${Math.round(INAD_LIMITE*100)}% 👍</div>`;
+
+  // Eventos
+  const evts=db.evts.slice().sort((a,b)=>a.data<b.data?1:-1).slice(0,40);
+  const lbl={quitado:'✅ quitou',regularizado:'🟢 regularizou (em dia)',renegociado:'🤝 renegociou',removido:'⚪ saiu da base',atraso:'🔴 entrou em atraso'};
+  const evHtml=evts.length?evts.map(ev=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border2);font-size:0.88rem"><span>${inadBR(ev.data)} · <b>${ev.nome||ev.id}</b> — ${lbl[ev.motivo]||ev.motivo}${ev.tipo==='saida'&&ev.dias?` <span style="color:var(--muted)">(${ev.dias}d de atraso)</span>`:''}</span><span style="color:var(--muted)">${fmt(ev.cap)}</span></div>`).join(''):`<div style="color:var(--muted);font-size:0.9rem">Nenhum evento registrado ainda.</div>`;
+
+  box.innerHTML=filtros+kpis+`<div class="chart-wrap tall"><canvas id="chartInadHist"></canvas></div>
+   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px;margin-top:16px">
+    <div><div class="card-title" style="font-size:0.95rem;margin-bottom:6px">⚠️ Períodos de inadimplência alta</div>${perHtml}</div>
+    <div><div class="card-title" style="font-size:0.95rem;margin-bottom:6px">🔄 Entradas e saídas</div><div style="max-height:260px;overflow:auto">${evHtml}</div></div></div>`;
+
+  destroyChart('inadHist');
+  const cv=document.getElementById('chartInadHist'); if(!cv) return;
+  charts.inadHist=new Chart(cv.getContext('2d'),{
+    type:'line',
+    data:{labels:snaps.map(s=>inadBR(s.d).slice(0,5)+'/'+s.d.slice(2,4)),datasets:[
+      {label:'% inadimplência (capital em aberto)',data:snaps.map(s=>+(s.pct*100).toFixed(2)),borderColor:'rgba(239,71,111,0.95)',backgroundColor:'rgba(239,71,111,0.12)',fill:true,borderWidth:2,pointRadius:snaps.length>60?0:3,tension:0.25},
+      {label:'Limite '+Math.round(INAD_LIMITE*100)+'%',data:snaps.map(()=>INAD_LIMITE*100),borderColor:'rgba(240,180,41,0.8)',borderDash:[6,4],borderWidth:1.5,pointRadius:0,fill:false}
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{
+      legend:{display:true,labels:{color:'#8892b0',font:{family:'DM Mono',size:9},boxWidth:10}},
+      tooltip:{...TOOLTIP,callbacks:{label:c=>c.datasetIndex===0?` ${c.raw}% — ${fmt(snaps[c.dataIndex].capAtr)} de ${fmt(snaps[c.dataIndex].capAb)} (${snaps[c.dataIndex].nAtr} contrato(s))`:` ${c.dataset.label}`}}
+    },scales:{
+      x:{grid:{color:'#1a2035'},ticks:{color:'#5a6282',font:{family:'DM Mono',size:9},maxTicksLimit:12}},
+      y:{beginAtZero:true,grid:{color:'#1a2035'},ticks:{color:'#5a6282',font:{family:'DM Mono',size:9},callback:v=>v+'%'}}
+    }}
+  });
+}
+setTimeout(()=>{ try{ inadimRender(); inadSincronizarPlanilha(); }catch(e){} },1500);
 
 // ── METAS ────────────────────────────────────────────────
 const METAS_CFG_KEY='metasConfigV1';
@@ -14202,5 +14365,4 @@ function rnIr(id){
 </script>
 </body>
 </html>
-
 
